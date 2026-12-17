@@ -2563,7 +2563,9 @@ const cabinPairPreview=previewParams.get('lobbyPair')==='1';
 const blackCatPreview=previewParams.get('blackCatPreview')==='1';
 const pairHeartPreview=blackCatPreview&&previewParams.get('pairHeart')==='1';
 const pairHeartSolo=previewParams.get('pairTeam')==='solo';
-const developerToolsAvailable=location.protocol==='file:'&&
+// The packaged test edition exposes the settings toggle at web and app entry points.
+const mobileTestBuild=true;
+const developerToolsAvailable=(location.protocol==='file:'||mobileTestBuild)&&
  ![shopPreview,icePreview,blackCatPreview,cabinPairPreview].some(Boolean)&&
  !previewParams.has('mechanics')&&!previewParams.has('fixedDemo')&&!previewParams.has('wearPreview');
 const developerModeKey='furball-developer-mode';
@@ -3900,6 +3902,20 @@ function paintMasterVolume(){
  $('effects-toggle').setAttribute('aria-pressed',String(effectsMuted));
  $('effects-toggle').setAttribute('aria-label',effectsMuted?'取消遊戲靜音':'遊戲聲音靜音');
  if(masterGain)masterGain.gain.value=effectsMuted?0:masterVolume/100;
+ paintCoverAudioHint();
+}
+function paintCoverAudioHint(){
+ if(!first||icePreview)return;
+ const text=effectsMuted?'已靜音，可在設定開啟':masterVolume===0?'音量 0%，可在設定調整':
+  musicCue?.cover?'':'點一下封面開啟音樂';
+ $('cover-instructions').textContent=text?'試玩版・'+text:'試玩版';
+}
+function enableCoverAudio(){
+ if(!first||document.hidden||$('intro').hidden)return;
+ musicAllowed=true;
+ if(effectsMuted||masterVolume===0)return;
+ prepareClearAudio({preloadEffects:false});
+ syncMusic();
 }
 paintMasterVolume();
 $('master-volume').addEventListener('input',event=>{
@@ -3907,18 +3923,24 @@ $('master-volume').addEventListener('input',event=>{
  if(masterVolume>0)lastAudibleVolume=masterVolume;
  paintMasterVolume();
  saveMasterVolume();
+ if(event.isTrusted)enableCoverAudio();
+ syncMusic();
 });
-bindPress($('effects-toggle'),()=>{
+$('master-volume').addEventListener('change',event=>{
+ if(event.isTrusted)enableCoverAudio();
+});
+bindPress($('effects-toggle'),event=>{
  effectsMuted=!effectsMuted;
  if(!effectsMuted&&masterVolume===0){masterVolume=lastAudibleVolume;saveMasterVolume();}
  paintMasterVolume();
  if(effectsBus)effectsBus.gain.value=Number(!effectsMuted);
  if(effectsMuted)clearVoiceSource?.stop();
- if(!effectsMuted&&musicAllowed)prepareClearAudio();
+ if(first&&event.isTrusted)enableCoverAudio();
+ else if(!effectsMuted&&musicAllowed)prepareClearAudio();
  syncMusic();
  try{localStorage.setItem(effectsMuteKey,effectsMuted?'1':'0');}catch{}
 });
-function prepareClearAudio(){
+function prepareClearAudio({preloadEffects=true}={}){
  if(effectsMuted)return;
  try{
   if(!signAudio){
@@ -3936,6 +3958,7 @@ function prepareClearAudio(){
    signAudio.addEventListener('statechange',syncMusic);
   }
   if(signAudio.state!=='running')signAudio.resume().catch(()=>{});
+  if(!preloadEffects)return;
   clearVoiceBuffers??=clearVoiceData.map(wav=>
    signAudio.decodeAudioData(Uint8Array.from(atob(wav),ch=>ch.charCodeAt(0)).buffer).catch(()=>null));
   hurtPopBuffer??=signAudio.decodeAudioData(
@@ -3943,7 +3966,7 @@ function prepareClearAudio(){
  }catch{}
 }
 function desiredMusic(){
- if(!musicAllowed||effectsMuted||adOn||document.hidden||$('pause-menu').open||signAudio?.state!=='running')return null;
+ if(!musicAllowed||effectsMuted||masterVolume===0||adOn||document.hidden||$('pause-menu').open||signAudio?.state!=='running')return null;
  return first?coverTrack:!$('cabin').hidden?'lobby':'battle';
 }
 function syncMusic(){
@@ -3958,7 +3981,7 @@ function syncMusic(){
   musicCue.source.disconnect();
   musicCue=null;
  }
- if(!track){musicRequest=null;return;}
+ if(!track){musicRequest=null;paintCoverAudioHint();return;}
  if(musicCue||(musicRequest?.track===track&&musicRequest.cover===cover))return;
  if(!musicBuffers.has(track)){
   const bytes=Uint8Array.from(atob(soundtrack[track]),ch=>ch.charCodeAt(0)).buffer;
@@ -3984,6 +4007,7 @@ function syncMusic(){
   };
   source.start(0,offset);
   musicCue={track,source,offset,cover,started:signAudio.currentTime};
+  paintCoverAudioHint();
  }).catch(()=>{if(musicRequest===request)musicRequest=null;});
 }
 function stopCoverSwishes(){
@@ -3992,11 +4016,9 @@ function stopCoverSwishes(){
  coverSwishSources.clear();
 }
 coverStage.addEventListener('click',async event=>{
- if(!first||event.target.closest('button'))return;
- musicAllowed=true;
- prepareClearAudio();
- syncMusic();
- if(effectsMuted||reducedMotion.matches||!signAudio||coverSoundAttempted)return;
+ if(!first||!event.isTrusted||event.target.closest('button'))return;
+ enableCoverAudio();
+ if(effectsMuted||masterVolume===0||reducedMotion.matches||!signAudio||coverSoundAttempted)return;
  coverSoundAttempted=true;
  try{
   await Promise.all([coverArtReady,...Object.entries(coverSwishData).map(async ([layer,{wav}])=>{
@@ -4039,7 +4061,10 @@ reducedMotion.addEventListener('change',()=>{if(reducedMotion.matches)stopCoverS
 function duckMusic(gain){
  if(musicGain&&signAudio.state==='running')musicGain.gain.setTargetAtTime(gain,signAudio.currentTime,.06);
 }
-document.addEventListener('visibilitychange',syncMusic);
+document.addEventListener('visibilitychange',()=>{
+ if(first&&!document.hidden&&!$('intro').hidden)enableCoverAudio();
+ else syncMusic();
+});
 new MutationObserver(syncMusic).observe($('pause-menu'),{attributes:true,attributeFilter:['open']});
 function playClearVoice(count){
  if(!count||count>clearVoiceData.length||effectsMuted)return;
@@ -7128,13 +7153,14 @@ bindPress($('cancel-ad'),()=>{
  cancel();
  syncMusic();
 });
-bindPress($('cover-gear'),()=>{
+bindPress($('cover-gear'),event=>{
  if(!first||$('pause-menu').open)return;
  $('reset').hidden=true;
  $('leave-level').hidden=true;
  $('lab-home').hidden=true;
  $('settings').hidden=true;
  openPauseMenu(true);
+ if(event.isTrusted)enableCoverAudio();
 });
 function openTutorial(){
  musicAllowed=true;
@@ -7395,7 +7421,10 @@ bindPress($('dev-yarn-credit'),async()=>{
  }finally{credit.disabled=false;}
 });
 bindPress($('dev-boss'),()=>{if(developerSettingsOpen())startDeveloperBoss();});
-bindPress($('settings-close'),()=>$('pause-menu').close());
+bindPress($('settings-close'),event=>{
+ $('pause-menu').close();
+ if(event.isTrusted)enableCoverAudio();
+});
 bindPress($('resume'),()=>$('pause-menu').close());
 bindPress($('local-reset'),()=>{
  const dialog=$('local-reset-confirm');
@@ -7454,4 +7483,6 @@ else if(developerReturn){
   if(!$('boss-tutorial').open&&!$('player-name-dialog').open)$('cabin-settings').click();
  }else $('cover-gear').click();
 }
+// Attempt playback on entry. Trusted cover controls can resume a context held by autoplay policy.
+enableCoverAudio();
 </script></html>
