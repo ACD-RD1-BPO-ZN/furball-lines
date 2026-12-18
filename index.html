@@ -41,7 +41,17 @@ details{margin:12px 5px;background:#fff5dc9c;padding:9px 13px;border-radius:12px
 #fx,#impact,#foe{pointer-events:none}
 #pair-heart .pickup-heart-art{filter:drop-shadow(0 3px 2px #24352d9e);animation:pickup-heart-float 1.5s ease-in-out infinite alternate}
 @keyframes pickup-heart-float{to{transform:translateY(-4px)}}
-@media(prefers-reduced-motion:reduce){#pair-heart .pickup-heart-art{animation:none}}
+#pair-heart,.orange-passive-cue{pointer-events:none}
+.orange-passive-cue{position:absolute;top:-7%;right:0;z-index:2;width:34%;height:auto;overflow:visible;
+ filter:drop-shadow(0 0 5px #ffcf73);animation:orange-passive-cue .48s ease-out both}
+#pair-heart .orange-passive-reveal{animation:orange-passive-reveal .16s ease-out .23s both}
+@keyframes orange-passive-cue{from{opacity:0;transform:scale(.8)}30%{opacity:1;transform:scale(1.12)}
+ 58%{opacity:1;transform:scale(1)}to{opacity:0;transform:translateY(-6px) scale(.95)}}
+@keyframes orange-passive-reveal{from{opacity:0}to{opacity:1}}
+@keyframes orange-passive-still{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){#pair-heart .pickup-heart-art{animation:none}
+ .orange-passive-cue{animation:orange-passive-still .32s step-end both}
+ #pair-heart .orange-passive-reveal{animation:orange-passive-reveal .2s step-end both}}
 .yarn-thread{fill:none;stroke:var(--thread);stroke-width:3.7;stroke-linecap:round;stroke-dasharray:100;animation:yarn-unwind var(--roll-time) linear var(--roll-delay) both,yarn-fade .17s ease-out var(--roll-end) forwards}
 .yarn-thread-edge{stroke:#63405c;stroke-width:5.8}
 .yarn-runner{animation:yarn-roll var(--roll-time) linear var(--roll-delay) both,yarn-fade .11s ease-out var(--roll-end) forwards}
@@ -1320,6 +1330,7 @@ button[data-capsule]:is(#begin,#challenge):active{transform:none}
 #cabin-player-name,.cabin-purse,#cabin-refill,#game .hud-badge{
  background:var(--scene-info-fill);color:var(--scene-info-ink);padding:4px 6px;border-radius:7px;
  border:0;box-shadow:none;text-shadow:none}
+#cabin-reserve-cans{font-size:.78em;white-space:nowrap}
 #cabin-confirm,#pause-menu{border:15px solid transparent;border-image:var(--v15-panel) 32 fill / 15px;background:none}
 #cabin-confirm #cabin-confirm-detail{display:flex;align-items:center;justify-content:center;gap:9px;font-size:25px}
 #cabin-confirm-detail img{width:39px;height:39px;object-fit:contain}
@@ -1794,7 +1805,7 @@ body,button,input,select,textarea,#lesson-card,.line-word{font-family:var(--ui-f
   <img id="cabin-meow" alt="" hidden>
   <span id="cabin-pet-voice" class="sr-only" role="status"></span>
   <div class="cabin-top"><div class="cabin-profile"><button id="cabin-profile-open" type="button" aria-label="玩家名片" aria-haspopup="dialog"><span id="cabin-player-avatar"></span></button><span id="cabin-player-name">玩家</span></div>
-   <div class="cabin-energy"><span class="cabin-purse"><span class="cabin-icon" data-cabin-icon="can_paw" aria-hidden="true"></span><span class="sr-only">肉球罐頭</span><span id="cabin-stock">8/8</span></span>
+   <div class="cabin-energy"><span class="cabin-purse"><span class="cabin-icon" data-cabin-icon="can_paw" aria-hidden="true"></span><span class="sr-only">肉球罐頭</span><span id="cabin-stock">8/8</span><small id="cabin-reserve-cans" hidden></small></span>
     <span id="cabin-refill" hidden>下罐 <time id="cabin-refill-time"></time></span></div>
    <div class="cabin-resources"><span class="cabin-purse"><span class="cabin-icon" data-cabin-icon="yarn_skein" aria-hidden="true"></span><span class="sr-only">毛線捲</span><span id="cabin-yarn">0</span></span>
     <button type="button" id="cabin-settings" aria-label="設定"></button></div></div>
@@ -2030,8 +2041,8 @@ const {start,startTutorial,startLab,startIcePreview,move,expireBossMove,preview,
  const stageRules={
   1:{kind:'minion',biome:'base',scene:'moss'},
   2:{kind:'minion',biome:'base',scene:'moss'},
-  3:{kind:'minion',biome:'base',scene:'moss',heartPickup:true},
-  4:{kind:'minion',biome:'base',scene:'moss',heartPickup:true},
+  3:{kind:'minion',biome:'base',scene:'moss'},
+  4:{kind:'minion',biome:'base',scene:'moss'},
   5:{kind:'boss',biome:'base',scene:'moss',bonus:true,skill:'bomb'},
   6:{kind:'minion',biome:'ice',scene:'ice',iceBlock:true},
   7:{kind:'minion',biome:'ice',scene:'ice'},
@@ -2138,9 +2149,9 @@ function start(seed=314159,attackMode='normal',level=firstCampaignLevel,score=0,
   g.attack=hp.map((_,j)=>nextAttack(g,j));
   if(stageFor(g).iceBlock)placeIceBlock(g,blockSeed);
   if(team.includes('black'))g.blackRedrawSeed=(seed^Math.imul(level,0x6d2b79f5))>>>0;
-  if(stageFor(g).heartPickup||team.includes('orange')&&(orangePassive||pairHeartEnabled&&team.includes('black'))){
+  if(team.includes('orange')&&(orangePassive||pairHeartEnabled&&team.includes('black'))){
    g.pairHeart={key:null,seed:(seed^Math.imul(level,0xeab5a14d))>>>0};
-   spawnPairHeart(g,{opening:true});
+   spawnPairHeart(g);
   }
   return g;
  }
@@ -2191,12 +2202,10 @@ function charm(g,id,q,r){
  return true;
 }
 function num(g){g.seed=(Math.imul(g.seed,1664525)+1013904223)>>>0;return g.seed/2**32}
-function spawnPairHeart(g,{opening=false}={}){
+function spawnPairHeart(g){
  const pickup=g.pairHeart;
  if(!pickup||pickup.key!==null)return;
- const stageHeart=stageFor(g).heartPickup;
- if(stageHeart&&!opening)return;
- const cells=arena(g).cells.filter(({k})=>!g.frozen?.includes(k)&&(!stageHeart||!g.board.has(k)));
+ const cells=arena(g).cells.filter(({k})=>!g.frozen?.includes(k));
  if(cells.length)pickup.key=cells[Math.floor(num(pickup)*cells.length)].k;
 }
 function drawShape(deck){
@@ -3587,6 +3596,25 @@ function queueFitWarning(placement){
  };
  fitWarningTimer=setTimeout(evaluateWhenStill,fitWarningDelay);
 }
+let paintedHeartRound;
+function paintHeartPickup(){
+ const pickup=$('pair-heart'),heartState=g.pairHeart;
+ const cell=$('boss-entry').hidden&&heartState?.key&&arena(g).map.get(heartState.key);
+ const spawn=cell?String(heartState.seed):'';
+ if(paintedHeartRound===g&&pickup.dataset.spawn===spawn)return;
+ paintedHeartRound=g;
+ pickup.dataset.spawn=spawn;
+ const portrait=$('pet-cat');
+ portrait.querySelector('.orange-passive-cue')?.remove();
+ if(!cell){pickup.replaceChildren();return;}
+ const [x,y]=pos(cell.q,cell.r);
+ pickup.innerHTML=`<g transform="translate(${x} ${y-8})" role="img" aria-label="${pairHeartPreview?'連攜愛心':'回血愛心'}"
+  class="${pairHeartPreview?'':'orange-passive-reveal'}"><g class="pickup-heart-art">${heart(0,0,1.17)}</g></g>`;
+ if(pairHeartPreview)return;
+ portrait.insertAdjacentHTML('beforeend',`<svg class="orange-passive-cue" viewBox="-18 -18 36 36" aria-hidden="true">${heart(0,0,.9)}</svg>`);
+ const cue=portrait.querySelector('.orange-passive-cue');
+ cue.addEventListener('animationend',()=>cue.remove(),{once:true});
+}
 function paintBoard(){
  const {cells}=arena(g), guide=lesson(g);
  const goal=guide?.rotate&&g.rotationSlot===guide.i
@@ -3610,16 +3638,7 @@ function paintBoard(){
  clearTimeout(fitWarningTimer);
  fitWarnings.clear();
  guideHoverCells.clear();
- const pickup=$('pair-heart'),cell=g.pairHeart?.key&&arena(g).map.get(g.pairHeart.key);
- if(pickup.dataset.key!==(cell?.k??'')){
-  pickup.dataset.key=cell?.k??'';
-  if(cell){
-   const [x,y]=pos(cell.q,cell.r);
-   pickup.innerHTML=`<g transform="translate(${x} ${y-8})" role="img" aria-label="${pairHeartPreview&&!stageFor(g).heartPickup?'連攜愛心':'回血愛心'}">
-    <g class="pickup-heart-art">${heart(0,0,1.17)}</g>
-   </g>`;
-  }else pickup.replaceChildren();
- }
+ paintHeartPickup();
  paintPlantedBomb();
  paintFoes();
  paintHover();
@@ -5195,8 +5214,7 @@ async function startCabinSettlement(run,replay=false){
  try{
   if(run.adCompleted){await finishCabinSettlement(run);return;}
   if(replay){
-   refreshCabinProgress();
-   refreshCabinSupply();
+   await refreshCabinSupply();
    if(!canStartCabinRun()){
     showReplayStockShortage();
     return;
@@ -5278,6 +5296,7 @@ function playBossEntry(){
   clearBossEntry();
   if(first||adOn||g.status!=='playing')return;
   surface.inert=false;
+  paintHeartPickup();
   beginBossMoveClock();
   $('hand').querySelector('button')?.focus({preventScroll:true});
  },duration);
@@ -5358,9 +5377,9 @@ function beginRound(next,{showBossEntry=false}={}){
  if(teaching)surface.insertBefore($('info'),$('team-seats'));
  else $('hand-fabric').insertBefore($('info'),$('guide-complete'));
  mountLabTeam();
- paint();
  if(showBossEntry)playBossEntry();
- else beginBossMoveClock();
+ paint();
+ if(!showBossEntry)beginBossMoveClock();
 }
 const lastStageOpeningsKey=saveKey('furball-last-openings');
 let lastStageOpenings={};
@@ -5397,9 +5416,10 @@ function startChallenge(level=firstCampaignLevel,score=0,previousRound,entryYarn
 const cabinCapacity=8,cabinRefillMs=60*60*1000,cabinSupplyKey=saveKey('furball-cabin-supply-v01');
 let cabinStock=cabinCapacity,cabinRefillAt=0,cabinYarn=cabinProgress.yarn,tutorialYarnClaimed=cabinProgress.tutorialClaimed;
 function loadCabinSupply(){
- if(blackCatPreview)return;
+ if(blackCatPreview||shopPreview)return;
  try{
-  const saved=JSON.parse(localStorage.getItem(cabinSupplyKey));
+  // Adopt the old supply key on the first supply write in this version.
+  const saved=cabinProgress.supply??JSON.parse(localStorage.getItem(cabinSupplyKey));
   if(saved&&Number.isInteger(saved.stock)&&saved.stock>=0&&saved.stock<=cabinCapacity&&
      Number.isFinite(saved.refillAt)&&(saved.stock===cabinCapacity||saved.refillAt>0)){
    cabinStock=saved.stock;
@@ -5407,18 +5427,26 @@ function loadCabinSupply(){
   }
  }catch{}
 }
-function saveCabinSupply(){
- if(blackCatPreview)return;
- try{localStorage.setItem(cabinSupplyKey,JSON.stringify({stock:cabinStock,refillAt:cabinRefillAt}));return true;}catch{return false;}
+function saveCabinSupply(stock,refillAt){
+ if(!commitCabinProgress({supply:{stock,refillAt}}))return false;
+ cabinStock=stock;
+ cabinRefillAt=refillAt;
+ return true;
 }
 function refillCabinSupply(now=Date.now()){
  if(!cabinRefillAt||now<cabinRefillAt)return;
  const earned=1+Math.floor((now-cabinRefillAt)/cabinRefillMs);
- cabinStock=Math.min(cabinCapacity,cabinStock+earned);
- cabinRefillAt=cabinStock===cabinCapacity?0:cabinRefillAt+earned*cabinRefillMs;
- saveCabinSupply();
+ const stock=Math.min(cabinCapacity,cabinStock+earned);
+ saveCabinSupply(stock,stock===cabinCapacity?0:cabinRefillAt+earned*cabinRefillMs);
 }
 function paintCabinSupply(){
+ const reserve=shopPreview?shopState?.pendingCans:cabinProgress.shop?.pendingCans;
+ const reserveLabel=$('cabin-reserve-cans');
+ reserveLabel.hidden=!(reserve>0);
+ if(reserve>0){
+  reserveLabel.textContent='+'+poolNumber.format(reserve);
+  reserveLabel.setAttribute('aria-label',reserve+' 個備用罐頭');
+ }
  if(shopPreview){
   $('cabin-stock').textContent=`${shopState.cans}/${cabinCapacity}`;
   $('cabin-depart').disabled=true;
@@ -5427,7 +5455,6 @@ function paintCabinSupply(){
   return;
  }
  const now=Date.now();
- refillCabinSupply(now);
  $('cabin-stock').textContent=`${cabinStock}/${cabinCapacity}`;
  $('cabin-depart').disabled=!canStartCabinRun();
  $('cabin-confirm-submit').disabled=$('cabin-depart').disabled;
@@ -5440,20 +5467,32 @@ function paintCabinSupply(){
  }
 }
 function refreshCabinSupply(){
+ refreshCabinProgress();
  loadCabinSupply();
  paintCabinSupply();
+ if(shopPreview||blackCatPreview||!cabinRefillAt||Date.now()<cabinRefillAt)return;
+ return withCabinProgress(()=>{
+  refreshCabinProgress();
+  loadCabinSupply();
+  refillCabinSupply();
+  paintCabinSupply();
+ }).catch(()=>{});
 }
 window.addEventListener('storage',event=>{
  if(event.key===cabinSupplyKey)refreshCabinSupply();
  if(event.key===cabinProgressKey&&!$('cabin').hidden&&$('roster-page').hidden){
-  refreshCabinProgress();
-   paintCabinProfileLook();
+  refreshCabinSupply();
+  paintCabinProfileLook();
   paintConfirmedCabinTeam();
   paintCabinGuide();
  }
 });
 window.addEventListener('pageshow',refreshCabinSupply);
-setInterval(()=>{if(!$('cabin').hidden)paintCabinSupply();},1000);
+setInterval(()=>{
+ if($('cabin').hidden)return;
+ if(cabinRefillAt&&Date.now()>=cabinRefillAt)refreshCabinSupply();
+ else paintCabinSupply();
+},1000);
 function showCabinWelcome(){
  const dialog=$('cabin-welcome');
  if(cabinProgress.cabinIntro!=='welcome'||!recordsFormalPlay()||cabinProgress.firstReturn)return false;
@@ -5557,22 +5596,14 @@ function canStartCabinRun(){
 async function launchPaidCabinRun(){
  return withCabinProgress(()=>{
   refreshCabinProgress();
-  refreshCabinSupply();
+  loadCabinSupply();
+  if(!pairHeartPreview&&!blackCatPreview)refillCabinSupply();
   if(!canStartCabinRun())return false;
   if(!pairHeartPreview&&!blackCatPreview){
    const pending=cabinProgress.shop?.pendingCans??0;
    if(pending>0){
     if(!commitCabinProgress({shop:{...cabinProgress.shop,pendingCans:pending-1}}))return false;
-   }else{
-    const stock=cabinStock,deadline=cabinRefillAt;
-    cabinStock--;
-    cabinRefillAt||=Date.now()+cabinRefillMs;
-    if(!saveCabinSupply()){
-     cabinStock=stock;
-     cabinRefillAt=deadline;
-     return false;
-    }
-   }
+   }else if(!saveCabinSupply(cabinStock-1,cabinRefillAt||Date.now()+cabinRefillMs))return false;
   }
   const patch={};
   if(recordsFormalPlay()&&cabinProgress.cabinIntro==='depart')patch.cabinIntro='done';
@@ -5693,15 +5724,12 @@ function saveShopState(){
  if(!shopPreview){
   const {yarn,cans,...progress}=shopState;
   if(!cabinProgress.shopUnlocked&&!cabinProgress.shop?.previewStart)delete progress.previewStart;
-  const before={yarn:cabinYarn,shop:cabinProgress.shop};
-  cabinYarn=yarn;
-  cabinProgress.shop=progress;
-  if(!saveCabinProgress()){
-   cabinProgress.yarn=cabinYarn=before.yarn;
-   cabinProgress.shop=before.shop;
-   return false;
-  }
-  if(cans!==cabinStock){cabinStock=cans;if(cabinStock>=cabinCapacity)cabinRefillAt=0;saveCabinSupply();}
+  const patch={shop:progress};
+  const refillAt=cans===cabinCapacity?0:cabinRefillAt;
+  if(cans!==cabinStock)patch.supply={stock:cans,refillAt};
+  if(!commitCabinProgress(patch,yarn))return false;
+  cabinStock=cans;
+  cabinRefillAt=refillAt;
   return true;
  }
  try{shopStorage().setItem(shopKey,JSON.stringify(shopState));return true;}
@@ -5719,10 +5747,11 @@ function paintShopCabin(){
 async function updateShop(update,allowed=canUseShop){
  const change=()=>{
   if(!shopPreview){
-   loadCabinSupply();
    refreshCabinProgress();
+   loadCabinSupply();
   }
   if(!allowed())return false;
+  if(!shopPreview)refillCabinSupply();
   shopState=readShopState();
   shopStatus=update()||'';
   const saved=saveShopState();
@@ -6089,12 +6118,13 @@ function grantPoolReward(prize){
   return {message:reward.name,reward:{name:'毛線捲',art:uiV15.icon_yarn_currency,quantity:prize.amount}};
  }
  else if(id==='stamina'){
-  Object.assign(reward,{name:'體力罐頭',art:uiV15.icon_energy_paw_can});
+  Object.assign(reward,{name:'肉球罐頭',art:uiV15.icon_energy_paw_can});
   if(shopState.cans>=cabinCapacity){
    shopState.pendingCans=(shopState.pendingCans??0)+1;
-   return {message:'體力罐頭 ×1 已存入備用',reward:{...reward,note:'已存入備用'}};
+   return {message:'肉球罐頭 ×1 已存入備用',reward:{...reward,note:'罐頭已滿，這 1 個已存入備用，出發時會優先使用。'}};
   }
   shopState.cans++;
+  reward.note=`目前罐頭 ${shopState.cans}/${cabinCapacity}。`;
  }
  else if(id==='treat'){
   shopState.treats++;
